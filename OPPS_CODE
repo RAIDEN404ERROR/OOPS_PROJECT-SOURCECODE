@@ -1,0 +1,1347 @@
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.sql.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+/**
+* Complete Student Gate Pass System - MySQL Database Version
+* All data is stored in MySQL database
+*/
+// =================================================================
+// GATEPASS MODEL CLASS
+// =================================================================
+class GatePass {
+private int id;
+private String studentId;
+private String studentName;
+private String reason;
+private String dateOfLeave;
+private String status;
+private String submissionTimestamp;
+private String rejectionReason;
+private String approvedBy;
+private String checkedOutBy;
+v
+public GatePass(String studentId, String studentName, String reason, String dateOfLeave)
+{
+this.studentId = studentId;
+this.studentName = studentName;
+this.reason = reason;
+this.dateOfLeave = dateOfLeave;
+this.status = "PENDING_HOD";
+// Format timestamp for database storage
+this.submissionTimestamp =
+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+}
+public GatePass(int id, String studentId, String studentName, String reason,
+String dateOfLeave, String status, String submissionTimestamp,
+String rejectionReason, String approvedBy, String checkedOutBy) {
+this.id = id;
+this.studentId = studentId;
+this.studentName = studentName;
+this.reason = reason;
+this.dateOfLeave = dateOfLeave;
+this.status = status;
+this.submissionTimestamp = submissionTimestamp;
+this.rejectionReason = rejectionReason;
+this.approvedBy = approvedBy;
+this.checkedOutBy = checkedOutBy;
+}
+// Getters and Setters
+public int getId() { return id; }
+public void setId(int id) { this.id = id; }
+public String getStudentId() { return studentId; }
+public String getStudentName() { return studentName; }
+public String getReason() { return reason; }
+public String getDateOfLeave() { return dateOfLeave; }
+public String getStatus() { return status; }
+public void setStatus(String status) { this.status = status; }
+public String getSubmissionTimestamp() { return submissionTimestamp; }
+public String getRejectionReason() { return rejectionReason; }
+public void setRejectionReason(String rejectionReason) { this.rejectionReason =
+rejectionReason; }
+public String getApprovedBy() { return approvedBy; }
+public String getCheckedOutBy() { return checkedOutBy; }
+}
+// =================================================================
+// USER MODEL CLASS
+// =================================================================
+class User {
+private String userId;
+private String password;
+v
+private String role;
+private String fullName;
+private String email;
+private String phone;
+private String department;
+public User(String userId, String password, String role, String fullName,
+String email, String phone, String department) {
+this.userId = userId;
+this.password = password;
+this.role = role;
+this.fullName = fullName;
+this.email = email;
+this.phone = phone;
+this.department = department;
+}
+// Getters
+public String getUserId() { return userId; }
+public String getPassword() { return password; }
+public String getRole() { return role; }
+public String getFullName() { return fullName; }
+public String getEmail() { return email; }
+public String getPhone() { return phone; }
+public String getDepartment() { return department; }
+}
+// =================================================================
+// DATABASE MANAGER CLASS - MYSQL VERSION
+// =================================================================
+class DatabaseManager {
+// NOTE: Update these credentials to match your local MySQL setup
+private static final String DB_URL = "jdbc:mysql://localhost:3306/gatepass_system";
+private static final String DB_USER = "root";
+private static final String DB_PASSWORD = "Pass@123";
+public DatabaseManager() {
+initializeDatabase();
+}
+private Connection getConnection() throws SQLException {
+try {
+// Load MySQL driver (must have mysql-connector-j-x.x.x.jar in classpath)
+Class.forName("com.mysql.cj.jdbc.Driver");
+} catch (ClassNotFoundException e) {
+// Throw SQLException if the driver is missing
+throw new SQLException("MySQL JDBC Driver not found", e);
+}
+return DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+}
+v
+private void initializeDatabase() {
+// Create database and tables if they don't exist
+try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/",
+DB_USER, DB_PASSWORD);
+Statement stmt = conn.createStatement()) {
+// Create database if not exists
+stmt.execute("CREATE DATABASE IF NOT EXISTS gatepass_system");
+stmt.execute("USE gatepass_system");
+// Create users table
+stmt.execute(
+"CREATE TABLE IF NOT EXISTS users (" +
+"user_id VARCHAR(50) PRIMARY KEY, " +
+"password VARCHAR(255) NOT NULL, " +
+"role ENUM('STUDENT', 'HOD', 'SECURITY') NOT NULL, " +
+"full_name VARCHAR(100) NOT NULL, " +
+"email VARCHAR(100), " +
+"phone VARCHAR(20), " +
+"department VARCHAR(100), " +
+"created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+);
+// Create gate_passes table
+stmt.execute(
+"CREATE TABLE IF NOT EXISTS gate_passes (" +
+"id INT AUTO_INCREMENT PRIMARY KEY, " +
+"student_id VARCHAR(50) NOT NULL, " +
+"student_name VARCHAR(100) NOT NULL, " +
+"reason TEXT NOT NULL, " +
+"date_of_leave DATE NOT NULL, " +
+"status ENUM('PENDING_HOD', 'APPROVED', 'REJECTED',
+'CHECKED_OUT') NOT NULL DEFAULT 'PENDING_HOD', " +
+"submission_timestamp DATETIME NOT NULL, " +
+"approval_timestamp DATETIME NULL, " +
+"checkout_timestamp DATETIME NULL, " +
+"rejection_reason TEXT NULL, " +
+"approved_by VARCHAR(50) NULL, " +
+"checked_out_by VARCHAR(50) NULL, " +
+"FOREIGN KEY (student_id) REFERENCES users(user_id))"
+);
+// Create indexes (best practice for performance)
+String[] indexQueries = {
+"CREATE INDEX IF NOT EXISTS idx_student_id ON gate_passes(student_id)",
+"CREATE INDEX IF NOT EXISTS idx_status ON gate_passes(status)",
+"CREATE INDEX IF NOT EXISTS idx_date ON gate_passes(date_of_leave)",
+"CREATE INDEX IF NOT EXISTS idx_role ON users(role)"
+};
+v
+for (String query : indexQueries) {
+try {
+// Execute index creation, catching exceptions if index already exists
+stmt.execute(query);
+} catch (SQLException e) {
+System.out.println("Index might already exist: " + e.getMessage());
+}
+}
+// Insert default users if table is empty
+ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM users");
+if (rs.next() && rs.getInt(1) == 0) {
+insertDefaultUsers(stmt);
+}
+System.out.println("✓ MySQL Database initialized successfully!");
+} catch (SQLException e) {
+e.printStackTrace();
+// Critical error handling for database connection/setup failure
+JOptionPane.showMessageDialog(null,
+"MySQL Database initialization failed: " + e.getMessage() +
+"\n\nPlease ensure:\n" +
+"1. MySQL server is running\n" +
+"2. MySQL credentials are correct in DatabaseManager class\n" +
+"3. You have necessary privileges (root/user access)",
+"Database Error", JOptionPane.ERROR_MESSAGE);
+}
+}
+private void insertDefaultUsers(Statement stmt) throws SQLException {
+String[] userInserts = {
+"INSERT INTO users (user_id, password, role, full_name, email, phone, department)
+VALUES " +
+"('STU001', 'student123', 'STUDENT', 'John Smith', 'john.smith@university.edu',
+'123-456-7890', 'Computer Science')",
+"INSERT INTO users (user_id, password, role, full_name, email, phone, department)
+VALUES " +
+"('STU002', 'student123', 'STUDENT', 'Emma Johnson',
+'emma.johnson@university.edu', '123-456-7891', 'Electrical Engineering')",
+"INSERT INTO users (user_id, password, role, full_name, email, phone, department)
+VALUES " +
+"('HOD001', 'hod123', 'HOD', 'Dr. Robert Brown', 'robert.brown@university.edu',
+'123-456-7892', 'Computer Science')",
+"INSERT INTO users (user_id, password, role, full_name, email, phone, department)
+VALUES " +
+"('HOD002', 'hod123', 'HOD', 'Dr. Sarah Wilson', 'sarah.wilson@university.edu', '123-
+456-7893', 'Electrical Engineering')",
+v
+"INSERT INTO users (user_id, password, role, full_name, email, phone, department)
+VALUES " +
+"('SEC001', 'security123', 'SECURITY', 'Security Officer 1',
+'security1@university.edu', '123-456-7894', 'Security')",
+"INSERT INTO users (user_id, password, role, full_name, email, phone, department)
+VALUES " +
+"('SEC002', 'security123', 'SECURITY', 'Security Officer 2',
+'security2@university.edu', '123-456-7895', 'Security')"
+};
+for (String insert : userInserts) {
+stmt.execute(insert);
+}
+System.out.println("✓ Default users inserted successfully!");
+}
+// ============= USER MANAGEMENT =============
+public boolean registerUser(User user) {
+String sql = "INSERT INTO users (user_id, password, role, full_name, email, phone,
+department) " +
+"VALUES (?, ?, ?, ?, ?, ?, ?)";
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+pstmt.setString(1, user.getUserId());
+pstmt.setString(2, user.getPassword()); // In a real app, this should be hashed
+pstmt.setString(3, user.getRole());
+pstmt.setString(4, user.getFullName());
+pstmt.setString(5, user.getEmail());
+pstmt.setString(6, user.getPhone());
+pstmt.setString(7, user.getDepartment());
+return pstmt.executeUpdate() > 0;
+} catch (SQLException e) {
+e.printStackTrace();
+JOptionPane.showMessageDialog(null,
+"Registration failed: " + e.getMessage(),
+"Database Error", JOptionPane.ERROR_MESSAGE);
+return false;
+}
+}
+public String authenticateUser(String userId, String password) {
+// Authentication check based on User ID and plain text password (for this demo)
+String sql = "SELECT role FROM users WHERE user_id = ? AND password = ?";
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+v
+pstmt.setString(1, userId);
+pstmt.setString(2, password);
+ResultSet rs = pstmt.executeQuery();
+if (rs.next()) {
+return rs.getString("role");
+}
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return null;
+}
+public User getUserDetails(String userId) {
+String sql = "SELECT * FROM users WHERE user_id = ?";
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+pstmt.setString(1, userId);
+ResultSet rs = pstmt.executeQuery();
+if (rs.next()) {
+return new User(
+rs.getString("user_id"),
+rs.getString("password"),
+rs.getString("role"),
+rs.getString("full_name"),
+rs.getString("email"),
+rs.getString("phone"),
+rs.getString("department")
+);
+}
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return null;
+}
+public boolean userExists(String userId) {
+String sql = "SELECT COUNT(*) FROM users WHERE user_id = ?";
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+pstmt.setString(1, userId);
+ResultSet rs = pstmt.executeQuery();
+return rs.next() && rs.getInt(1) > 0;
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return false;
+v
+}
+// ============= GATE PASS MANAGEMENT =============
+public int addGatePass(GatePass pass) {
+String sql = "INSERT INTO gate_passes (student_id, student_name, reason,
+date_of_leave, " +
+"status, submission_timestamp) VALUES (?, ?, ?, ?, ?, ?)";
+try (Connection conn = getConnection();
+// Request generated keys (the Pass ID)
+PreparedStatement pstmt = conn.prepareStatement(sql,
+Statement.RETURN_GENERATED_KEYS)) {
+pstmt.setString(1, pass.getStudentId());
+pstmt.setString(2, pass.getStudentName());
+pstmt.setString(3, pass.getReason());
+pstmt.setString(4, pass.getDateOfLeave());
+pstmt.setString(5, pass.getStatus());
+pstmt.setString(6, pass.getSubmissionTimestamp());
+int affectedRows = pstmt.executeUpdate();
+if (affectedRows > 0) {
+ResultSet rs = pstmt.getGeneratedKeys();
+if (rs.next()) {
+// Return the generated Pass ID
+return rs.getInt(1);
+}
+}
+} catch (SQLException e) {
+e.printStackTrace();
+JOptionPane.showMessageDialog(null,
+"Failed to submit gate pass: " + e.getMessage(),
+"Database Error", JOptionPane.ERROR_MESSAGE);
+}
+return -1; // Return -1 on failure
+}
+public List<GatePass> getAllPasses() {
+List<GatePass> passes = new ArrayList<>();
+// Note: Sorting is done here for display purposes
+String sql = "SELECT * FROM gate_passes ORDER BY submission_timestamp
+DESC";
+try (Connection conn = getConnection();
+Statement stmt = conn.createStatement();
+ResultSet rs = stmt.executeQuery(sql)) {
+while (rs.next()) {
+v
+passes.add(createGatePassFromResultSet(rs));
+}
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return passes;
+}
+public List<GatePass> getPassesByStudent(String studentId) {
+List<GatePass> passes = new ArrayList<>();
+String sql = "SELECT * FROM gate_passes WHERE student_id = ? ORDER BY
+submission_timestamp DESC";
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+pstmt.setString(1, studentId);
+ResultSet rs = pstmt.executeQuery();
+while (rs.next()) {
+passes.add(createGatePassFromResultSet(rs));
+}
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return passes;
+}
+public List<GatePass> getPendingPassesForHOD() {
+List<GatePass> passes = new ArrayList<>();
+String sql = "SELECT * FROM gate_passes WHERE status = 'PENDING_HOD'
+ORDER BY submission_timestamp";
+try (Connection conn = getConnection();
+Statement stmt = conn.createStatement();
+ResultSet rs = stmt.executeQuery(sql)) {
+while (rs.next()) {
+passes.add(createGatePassFromResultSet(rs));
+}
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return passes;
+}
+public boolean updatePassStatus(int passId, String newStatus, String rejectionReason,
+String userId) {
+String sql;
+v
+// Use different SQL based on whether it's a security check-out or HOD action
+if (newStatus.equals("CHECKED_OUT")) {
+sql = "UPDATE gate_passes SET status = ?, checkout_timestamp = ?,
+checked_out_by = ? WHERE id = ?";
+} else {
+// This covers APPROVED and REJECTED
+sql = "UPDATE gate_passes SET status = ?, rejection_reason = ?, " +
+"approval_timestamp = ?, approved_by = ? WHERE id = ?";
+}
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+if (newStatus.equals("CHECKED_OUT")) {
+pstmt.setString(1, newStatus);
+// Set the checkout time
+pstmt.setString(2,
+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+pstmt.setString(3, userId); // Security Officer ID
+pstmt.setInt(4, passId);
+} else {
+pstmt.setString(1, newStatus);
+pstmt.setString(2, rejectionReason); // Null if approved
+// Set the approval/rejection time
+pstmt.setString(3,
+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+pstmt.setString(4, userId); // HOD ID
+pstmt.setInt(5, passId);
+}
+return pstmt.executeUpdate() > 0;
+} catch (SQLException e) {
+e.printStackTrace();
+JOptionPane.showMessageDialog(null,
+"Failed to update pass status: " + e.getMessage(),
+"Database Error", JOptionPane.ERROR_MESSAGE);
+return false;
+}
+}
+public GatePass getPassByUniqueId(String uniqueId) {
+String sql = "SELECT * FROM gate_passes WHERE id = ?";
+try (Connection conn = getConnection();
+PreparedStatement pstmt = conn.prepareStatement(sql)) {
+// Convert the unique ID (which is the database ID) to an integer
+pstmt.setInt(1, Integer.parseInt(uniqueId));
+ResultSet rs = pstmt.executeQuery();
+v
+if (rs.next()) {
+return createGatePassFromResultSet(rs);
+}
+} catch (SQLException | NumberFormatException e) {
+// Handle error if the ID is not an integer or database access fails
+e.printStackTrace();
+}
+return null;
+}
+private GatePass createGatePassFromResultSet(ResultSet rs) throws SQLException {
+// Utility method to build a GatePass object from a ResultSet row
+return new GatePass(
+rs.getInt("id"),
+rs.getString("student_id"),
+rs.getString("student_name"),
+rs.getString("reason"),
+rs.getString("date_of_leave"),
+rs.getString("status"),
+rs.getString("submission_timestamp"),
+rs.getString("rejection_reason"),
+rs.getString("approved_by"),
+rs.getString("checked_out_by")
+);
+}
+// ============= STATISTICS & REPORTS =============
+public int getTotalPassCount() {
+String sql = "SELECT COUNT(*) FROM gate_passes";
+try (Connection conn = getConnection();
+Statement stmt = conn.createStatement();
+ResultSet rs = stmt.executeQuery(sql)) {
+if (rs.next()) return rs.getInt(1);
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return 0;
+}
+public int getUserCount() {
+String sql = "SELECT COUNT(*) FROM users";
+try (Connection conn = getConnection();
+Statement stmt = conn.createStatement();
+ResultSet rs = stmt.executeQuery(sql)) {
+if (rs.next()) return rs.getInt(1);
+} catch (SQLException e) {
+e.printStackTrace();
+}
+return 0;
+v
+}
+}
+// =================================================================
+// MAIN APPLICATION CLASS (JAVA SWING GUI)
+// =================================================================
+public class StudentGatePassApp extends JFrame {
+private final JPanel mainPanel;
+private final CardLayout cardLayout;
+private final DatabaseManager dbManager = new DatabaseManager();
+private String currentUserId = "";
+private String currentUserName = "";
+// Panels for navigation
+private final JPanel loginPanel;
+private final JPanel registerPanel;
+private final JPanel studentPanel;
+private final JPanel hodPanel;
+private final JPanel securityPanel;
+// Student UI Components
+private JTextField studentIdField;
+private JTextField dateField;
+private JTextArea studentReasonArea;
+private JTextArea studentStatusArea;
+// HOD UI Components
+private JTable hodPassTable;
+private DefaultTableModel hodTableModel;
+// Security UI Components
+private JTextField securityScanField;
+private JTextArea securityOutputArea;
+private JLabel uniqueIdDisplayLabel;
+// Custom Color Scheme
+private final Color PRIMARY_COLOR = new Color(41, 128, 185); // Blue
+private final Color SECONDARY_COLOR = new Color(52, 152, 219); // Light Blue
+private final Color SUCCESS_COLOR = new Color(46, 204, 113); // Green
+private final Color WARNING_COLOR = new Color(241, 196, 15); // Yellow
+private final Color DANGER_COLOR = new Color(231, 76, 60); // Red
+private final Color LIGHT_BG = new Color(236, 240, 241); // Light Gray
+private final Color PANEL_BG = new Color(248, 249, 250); // Very Light Gray
+public StudentGatePassApp() {
+setTitle("University Gate Pass System - MySQL Version");
+setSize(900, 700);
+setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+v
+setLocationRelativeTo(null);
+// Set application icon (assuming icon.png is in the classpath)
+try {
+setIconImage(Toolkit.getDefaultToolkit().getImage(getClass().getResource("/icon.pn
+g")));
+} catch (Exception e) {
+// Icon not found, continue without it
+}
+cardLayout = new CardLayout();
+mainPanel = new JPanel(cardLayout);
+mainPanel.setBackground(LIGHT_BG);
+// Initialize user panels
+loginPanel = createLoginPanel();
+registerPanel = createRegisterPanel();
+studentPanel = createStudentPanel();
+hodPanel = createHODPanel();
+securityPanel = createSecurityPanel();
+// Add panels to the card layout
+mainPanel.add(loginPanel, "Login");
+mainPanel.add(registerPanel, "Register");
+mainPanel.add(studentPanel, "Student");
+mainPanel.add(hodPanel, "HOD");
+mainPanel.add(securityPanel, "Security");
+add(mainPanel);
+cardLayout.show(mainPanel, "Login");
+// Display basic database info on startup
+showDatabaseInfo();
+}
+private void showDatabaseInfo() {
+int userCount = dbManager.getUserCount();
+int passCount = dbManager.getTotalPassCount();
+System.out.println("=================================");
+System.out.println("MySQL Database Status:");
+System.out.println("Total Users: " + userCount);
+System.out.println("Total Passes: " + passCount);
+System.out.println("=================================");
+}
+//
+=================================================================
+// LOGIN PANEL
+//
+=================================================================
+v
+private JPanel createLoginPanel() {
+JPanel panel = new JPanel(new GridBagLayout());
+panel.setBackground(LIGHT_BG);
+panel.setBorder(BorderFactory.createEmptyBorder(50, 50, 50, 50));
+GridBagConstraints gbc = new GridBagConstraints();
+gbc.insets = new Insets(10, 10, 10, 10);
+gbc.fill = GridBagConstraints.HORIZONTAL;
+JLabel title = new JLabel("Gate Pass System Login", SwingConstants.CENTER);
+title.setFont(new Font("Arial", Font.BOLD, 24));
+title.setForeground(PRIMARY_COLOR);
+gbc.gridx = 0; gbc.gridy = 0; gbc.gridwidth = 2;
+panel.add(title, gbc);
+JLabel userLabel = new JLabel("User ID:");
+userLabel.setFont(new Font("Arial", Font.BOLD, 12));
+gbc.gridy = 1; gbc.gridwidth = 1; gbc.gridx = 0;
+panel.add(userLabel, gbc);
+JTextField userField = new JTextField(20);
+styleTextField(userField);
+gbc.gridx = 1;
+panel.add(userField, gbc);
+JLabel passLabel = new JLabel("Password:");
+passLabel.setFont(new Font("Arial", Font.BOLD, 12));
+gbc.gridy = 2; gbc.gridx = 0;
+panel.add(passLabel, gbc);
+JPasswordField passField = new JPasswordField(20);
+styleTextField(passField);
+gbc.gridx = 1;
+panel.add(passField, gbc);
+JButton loginButton = new JButton("Login");
+styleButton(loginButton, SUCCESS_COLOR);
+gbc.gridy = 3; gbc.gridx = 0; gbc.gridwidth = 2;
+loginButton.setPreferredSize(new Dimension(120, 40));
+panel.add(loginButton, gbc);
+JButton registerButton = new JButton("New User? Register Here");
+styleButton(registerButton, SECONDARY_COLOR);
+gbc.gridy = 4;
+registerButton.setPreferredSize(new Dimension(200, 35));
+panel.add(registerButton, gbc);
+// Add default credentials info panel
+JPanel infoPanel = new JPanel(new BorderLayout());
+infoPanel.setBackground(WARNING_COLOR.brighter());
+v
+infoPanel.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(WARNING_COLOR.darker(), 1),
+BorderFactory.createEmptyBorder(10, 10, 10, 10)
+));
+JTextArea infoArea = new JTextArea(
+"Default Login Credentials:\n" +
+"Student: STU001 / student123\n" +
+"HOD: HOD001 / hod123\n" +
+"Security: SEC001 / security123"
+);
+infoArea.setEditable(false);
+infoArea.setBackground(WARNING_COLOR.brighter());
+infoArea.setFont(new Font("Arial", Font.PLAIN, 12));
+infoPanel.add(infoArea, BorderLayout.CENTER);
+gbc.gridy = 5;
+panel.add(infoPanel, gbc);
+loginButton.addActionListener(e -> {
+String userId = userField.getText().trim();
+String password = new String(passField.getPassword());
+if (userId.isEmpty() || password.isEmpty()) {
+JOptionPane.showMessageDialog(this, "Please enter both User ID and Password.",
+"Input Error", JOptionPane.WARNING_MESSAGE);
+return;
+}
+String role = dbManager.authenticateUser(userId, password);
+if (role != null) {
+currentUserId = userId;
+User user = dbManager.getUserDetails(userId);
+currentUserName = user != null ? user.getFullName() : userId;
+switch (role) {
+case "STUDENT":
+// Update student ID field on the student panel and load status
+if (studentIdField != null) studentIdField.setText(currentUserId);
+updateStudentStatus();
+cardLayout.show(mainPanel, "Student");
+break;
+case "HOD":
+// Load pending passes for HOD
+loadPendingPasses();
+cardLayout.show(mainPanel, "HOD");
+break;
+case "SECURITY":
+cardLayout.show(mainPanel, "Security");
+v
+break;
+}
+setTitle("Gate Pass System - " + currentUserName + " (" + role + ")");
+userField.setText("");
+passField.setText("");
+} else {
+JOptionPane.showMessageDialog(this, "Invalid User ID or Password.",
+"Login Error", JOptionPane.ERROR_MESSAGE);
+}
+});
+registerButton.addActionListener(e -> cardLayout.show(mainPanel, "Register"));
+return panel;
+}
+//
+=================================================================
+// REGISTER PANEL
+//
+=================================================================
+private JPanel createRegisterPanel() {
+JPanel panel = new JPanel(new GridBagLayout());
+panel.setBackground(LIGHT_BG);
+panel.setBorder(BorderFactory.createEmptyBorder(30, 50, 30, 50));
+GridBagConstraints gbc = new GridBagConstraints();
+gbc.insets = new Insets(8, 8, 8, 8);
+gbc.fill = GridBagConstraints.HORIZONTAL;
+JLabel title = new JLabel("User Registration", SwingConstants.CENTER);
+title.setFont(new Font("Arial", Font.BOLD, 24));
+title.setForeground(PRIMARY_COLOR);
+gbc.gridx = 0; gbc.gridy = 0; gbc.gridwidth = 2;
+panel.add(title, gbc);
+gbc.gridwidth = 1;
+// User ID
+gbc.gridx = 0; gbc.gridy = 1;
+JLabel userIdLabel = new JLabel("User ID:");
+userIdLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(userIdLabel, gbc);
+JTextField regUserId = new JTextField(20);
+styleTextField(regUserId);
+gbc.gridx = 1;
+panel.add(regUserId, gbc);
+// Password
+gbc.gridx = 0; gbc.gridy = 2;
+v
+JLabel passLabel = new JLabel("Password:");
+passLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(passLabel, gbc);
+JPasswordField regPassword = new JPasswordField(20);
+styleTextField(regPassword);
+gbc.gridx = 1;
+panel.add(regPassword, gbc);
+// Full Name
+gbc.gridx = 0; gbc.gridy = 3;
+JLabel nameLabel = new JLabel("Full Name:");
+nameLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(nameLabel, gbc);
+JTextField regFullName = new JTextField(20);
+styleTextField(regFullName);
+gbc.gridx = 1;
+panel.add(regFullName, gbc);
+// Email
+gbc.gridx = 0; gbc.gridy = 4;
+JLabel emailLabel = new JLabel("Email:");
+emailLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(emailLabel, gbc);
+JTextField regEmail = new JTextField(20);
+styleTextField(regEmail);
+gbc.gridx = 1;
+panel.add(regEmail, gbc);
+// Phone
+gbc.gridx = 0; gbc.gridy = 5;
+JLabel phoneLabel = new JLabel("Phone:");
+phoneLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(phoneLabel, gbc);
+JTextField regPhone = new JTextField(20);
+styleTextField(regPhone);
+gbc.gridx = 1;
+panel.add(regPhone, gbc);
+// Department
+gbc.gridx = 0; gbc.gridy = 6;
+JLabel deptLabel = new JLabel("Department:");
+deptLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(deptLabel, gbc);
+JTextField regDepartment = new JTextField(20);
+styleTextField(regDepartment);
+gbc.gridx = 1;
+panel.add(regDepartment, gbc);
+// Role
+gbc.gridx = 0; gbc.gridy = 7;
+v
+JLabel roleLabel = new JLabel("Role:");
+roleLabel.setFont(new Font("Arial", Font.BOLD, 12));
+panel.add(roleLabel, gbc);
+JComboBox<String> regRole = new JComboBox<>(new String[]{"STUDENT",
+"HOD", "SECURITY"});
+regRole.setBackground(Color.WHITE);
+regRole.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(SECONDARY_COLOR, 1),
+BorderFactory.createEmptyBorder(5, 5, 5, 5)
+));
+gbc.gridx = 1;
+panel.add(regRole, gbc);
+// Buttons
+JPanel buttonPanel = new JPanel(new FlowLayout());
+buttonPanel.setBackground(LIGHT_BG);
+JButton registerBtn = new JButton("Register");
+styleButton(registerBtn, SUCCESS_COLOR);
+JButton backBtn = new JButton("Back to Login");
+styleButton(backBtn, SECONDARY_COLOR);
+buttonPanel.add(registerBtn);
+buttonPanel.add(backBtn);
+gbc.gridx = 0; gbc.gridy = 8; gbc.gridwidth = 2;
+panel.add(buttonPanel, gbc);
+registerBtn.addActionListener(e -> {
+String userId = regUserId.getText().trim();
+String password = new String(regPassword.getPassword());
+String fullName = regFullName.getText().trim();
+String email = regEmail.getText().trim();
+String phone = regPhone.getText().trim();
+String department = regDepartment.getText().trim();
+String role = (String) regRole.getSelectedItem();
+if (userId.isEmpty() || password.isEmpty() || fullName.isEmpty()) {
+JOptionPane.showMessageDialog(this, "User ID, Password, and Full Name are
+required!",
+"Input Error", JOptionPane.WARNING_MESSAGE);
+return;
+}
+if (dbManager.userExists(userId)) {
+JOptionPane.showMessageDialog(this, "User ID already exists! Choose a different
+ID.",
+"Registration Error", JOptionPane.ERROR_MESSAGE);
+return;
+}
+v
+User newUser = new User(userId, password, role, fullName, email, phone,
+department);
+if (dbManager.registerUser(newUser)) {
+JOptionPane.showMessageDialog(this,
+"Registration successful! You can now login with your credentials.",
+"Success", JOptionPane.INFORMATION_MESSAGE);
+// Clear fields upon successful registration
+regUserId.setText("");
+regPassword.setText("");
+regFullName.setText("");
+regEmail.setText("");
+regPhone.setText("");
+regDepartment.setText("");
+cardLayout.show(mainPanel, "Login");
+} else {
+JOptionPane.showMessageDialog(this, "Registration failed. Please try again.",
+"Error", JOptionPane.ERROR_MESSAGE);
+}
+});
+backBtn.addActionListener(e -> cardLayout.show(mainPanel, "Login"));
+return panel;
+}
+//
+=================================================================
+// STUDENT PANEL
+//
+=================================================================
+private JPanel createStudentPanel() {
+JPanel panel = new JPanel(new BorderLayout(15, 15));
+panel.setBackground(LIGHT_BG);
+panel.setBorder(BorderFactory.createEmptyBorder(20, 30, 20, 30));
+JLabel header = new JLabel("Student Gate Pass Submission",
+SwingConstants.CENTER);
+header.setFont(new Font("Arial", Font.BOLD, 22));
+header.setForeground(PRIMARY_COLOR);
+panel.add(header, BorderLayout.NORTH);
+JPanel formPanel = new JPanel(new GridBagLayout());
+stylePanel(formPanel, "Request Details");
+GridBagConstraints gbc = new GridBagConstraints();
+gbc.insets = new Insets(8, 8, 8, 8);
+gbc.fill = GridBagConstraints.HORIZONTAL;
+gbc.weightx = 1.0;
+v
+gbc.gridx = 0; gbc.gridy = 0;
+JLabel studentIdLabel = new JLabel("Admission Number:");
+studentIdLabel.setFont(new Font("Arial", Font.BOLD, 12));
+formPanel.add(studentIdLabel, gbc);
+gbc.gridx = 1;
+studentIdField = new JTextField(currentUserId, 15);
+styleTextField(studentIdField);
+studentIdField.setEditable(false);
+formPanel.add(studentIdField, gbc);
+gbc.gridx = 0; gbc.gridy = 1;
+JLabel dateLabel = new JLabel("Date of Leave (YYYY-MM-DD):");
+dateLabel.setFont(new Font("Arial", Font.BOLD, 12));
+formPanel.add(dateLabel, gbc);
+gbc.gridx = 1;
+dateField = new JTextField(java.time.LocalDate.now().toString(), 15);
+styleTextField(dateField);
+formPanel.add(dateField, gbc);
+gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 2;
+JLabel reasonLabel = new JLabel("Reason to Get Out of the College:");
+reasonLabel.setFont(new Font("Arial", Font.BOLD, 12));
+formPanel.add(reasonLabel, gbc);
+gbc.gridy = 3; gbc.ipady = 50;
+studentReasonArea = new JTextArea(6, 30);
+studentReasonArea.setLineWrap(true);
+studentReasonArea.setWrapStyleWord(true);
+styleTextArea(studentReasonArea);
+formPanel.add(new JScrollPane(studentReasonArea), gbc);
+gbc.ipady = 0;
+gbc.gridy = 4;
+JButton submitButton = new JButton("Submit Gate Pass Request");
+styleButton(submitButton, SUCCESS_COLOR);
+submitButton.addActionListener(this::submitPass);
+formPanel.add(submitButton, gbc);
+panel.add(formPanel, BorderLayout.CENTER);
+JPanel southPanel = new JPanel(new BorderLayout());
+stylePanel(southPanel, "Your Status & Approved Unique IDs");
+studentStatusArea = new JTextArea(8, 30);
+studentStatusArea.setEditable(false);
+styleTextArea(studentStatusArea);
+southPanel.add(new JScrollPane(studentStatusArea), BorderLayout.CENTER);
+JButton logoutButton = new JButton("Logout");
+styleButton(logoutButton, DANGER_COLOR);
+v
+logoutButton.addActionListener(e -> {
+cardLayout.show(mainPanel, "Login");
+setTitle("University Gate Pass System - MySQL Version");
+});
+southPanel.add(logoutButton, BorderLayout.SOUTH);
+panel.add(southPanel, BorderLayout.SOUTH);
+return panel;
+}
+private void submitPass(ActionEvent e) {
+String studentId = studentIdField.getText().trim();
+String dateOfLeave = dateField.getText().trim();
+String reason = studentReasonArea.getText().trim();
+if (reason.isEmpty() || dateOfLeave.isEmpty()) {
+JOptionPane.showMessageDialog(this, "Please fill in all fields (Reason and Date).",
+"Input Error", JOptionPane.WARNING_MESSAGE);
+return;
+}
+GatePass newPass = new GatePass(studentId, currentUserName, reason, dateOfLeave);
+int passId = dbManager.addGatePass(newPass);
+if (passId > 0) {
+JOptionPane.showMessageDialog(this,
+"Gate Pass ID " + passId + " submitted successfully!\nStatus:
+PENDING_HOD\nKeep this ID for tracking.",
+"Success", JOptionPane.INFORMATION_MESSAGE);
+studentReasonArea.setText("");
+updateStudentStatus(); // Refresh status area
+} else {
+JOptionPane.showMessageDialog(this, "Failed to submit pass. Please try again.",
+"Error", JOptionPane.ERROR_MESSAGE);
+}
+}
+private void updateStudentStatus() {
+List<GatePass> allPasses = dbManager.getPassesByStudent(currentUserId);
+StringBuilder statusText = new StringBuilder("--- Your Gate Pass History ---\n\n");
+if (allPasses.isEmpty()) {
+statusText.append("No passes found. Submit a new request above.");
+} else {
+for (GatePass pass : allPasses) {
+statusText.append("══════════════════════════════\n");
+statusText.append("Pass ID: ").append(pass.getId()).append("\n");
+v
+statusText.append("Date of Leave:
+").append(pass.getDateOfLeave()).append("\n");
+statusText.append("Reason: ").append(pass.getReason()).append("\n");
+statusText.append("Status: ").append(pass.getStatus()).append("\n");
+if (pass.getStatus().equals("APPROVED")) {
+statusText.append("✓ APPROVED - Show Pass ID ").append(pass.getId())
+.append(" to security\n");
+if (pass.getApprovedBy() != null) {
+statusText.append("Approved by:
+").append(pass.getApprovedBy()).append("\n");
+}
+} else if (pass.getStatus().equals("REJECTED")) {
+statusText.append("✗ REJECTED\n");
+if (pass.getRejectionReason() != null) {
+statusText.append("Reason:
+").append(pass.getRejectionReason()).append("\n");
+}
+} else if (pass.getStatus().equals("CHECKED_OUT")) {
+statusText.append("✓ CHECKED OUT - Pass closed\n");
+} else {
+statusText.append("⏳ Waiting for HOD approval\n");
+}
+statusText.append("Submitted:
+").append(pass.getSubmissionTimestamp()).append("\n");
+}
+}
+studentStatusArea.setText(statusText.toString());
+}
+//
+=================================================================
+// HOD PANEL
+//
+=================================================================
+private JPanel createHODPanel() {
+JPanel panel = new JPanel(new BorderLayout(10, 10));
+panel.setBackground(LIGHT_BG);
+panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+JLabel header = new JLabel("HOD Approval Dashboard", SwingConstants.CENTER);
+header.setFont(new Font("Arial", Font.BOLD, 22));
+header.setForeground(PRIMARY_COLOR);
+panel.add(header, BorderLayout.NORTH);
+v
+String[] columnNames = {"ID", "Student ID", "Name", "Reason", "Date of Leave",
+"Submitted", "Status"};
+hodTableModel = new DefaultTableModel(columnNames, 0) {
+// Override isCellEditable to prevent editing table contents
+@Override
+public boolean isCellEditable(int row, int column) {
+return false;
+}
+};
+hodPassTable = new JTable(hodTableModel);
+hodPassTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+hodPassTable.setBackground(Color.WHITE);
+hodPassTable.setGridColor(SECONDARY_COLOR);
+hodPassTable.setFont(new Font("Arial", Font.PLAIN, 12));
+hodPassTable.getTableHeader().setBackground(PRIMARY_COLOR);
+hodPassTable.getTableHeader().setForeground(Color.WHITE);
+hodPassTable.getTableHeader().setFont(new Font("Arial", Font.BOLD, 12));
+JScrollPane tableScrollPane = new JScrollPane(hodPassTable);
+tableScrollPane.setBorder(BorderFactory.createLineBorder(SECONDARY_COLOR,
+1));
+panel.add(tableScrollPane, BorderLayout.CENTER);
+JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 10));
+buttonPanel.setBackground(LIGHT_BG);
+JButton approveButton = new JButton("Approve Request");
+JButton rejectButton = new JButton("Reject Request");
+JButton refreshButton = new JButton("Refresh Pending List"); // Renamed for clarity
+JButton viewAllButton = new JButton("View All Passes");
+JButton logoutButton = new JButton("Logout");
+styleButton(approveButton, SUCCESS_COLOR);
+styleButton(rejectButton, DANGER_COLOR);
+styleButton(refreshButton, SECONDARY_COLOR);
+styleButton(viewAllButton, SECONDARY_COLOR.darker());
+styleButton(logoutButton, DANGER_COLOR);
+approveButton.addActionListener(e -> updateStatusHOD("APPROVED", null));
+rejectButton.addActionListener(e -> handleRejection());
+refreshButton.addActionListener(e -> loadPendingPasses());
+viewAllButton.addActionListener(e -> loadAllPasses());
+logoutButton.addActionListener(e -> {
+cardLayout.show(mainPanel, "Login");
+setTitle("University Gate Pass System - MySQL Version");
+});
+buttonPanel.add(approveButton);
+buttonPanel.add(rejectButton);
+buttonPanel.add(refreshButton);
+buttonPanel.add(viewAllButton);
+v
+buttonPanel.add(logoutButton);
+panel.add(buttonPanel, BorderLayout.SOUTH);
+return panel;
+}
+private void loadPendingPasses() {
+hodTableModel.setRowCount(0); // Clear existing rows
+// Fetch only PENDING_HOD passes
+List<GatePass> pendingPasses = dbManager.getPendingPassesForHOD();
+for (GatePass pass : pendingPasses) {
+hodTableModel.addRow(new Object[]{
+pass.getId(),
+pass.getStudentId(),
+pass.getStudentName(),
+pass.getReason(),
+pass.getDateOfLeave(),
+pass.getSubmissionTimestamp(),
+pass.getStatus() // Add Status to the table model
+});
+}
+if (pendingPasses.isEmpty()) {
+System.out.println("No pending passes found!");
+}
+}
+private void loadAllPasses() {
+hodTableModel.setRowCount(0); // Clear existing rows
+// Fetch all passes
+List<GatePass> allPasses = dbManager.getAllPasses();
+for (GatePass pass : allPasses) {
+hodTableModel.addRow(new Object[]{
+pass.getId(),
+pass.getStudentId(),
+pass.getStudentName(),
+pass.getReason(),
+pass.getDateOfLeave(),
+pass.getSubmissionTimestamp(),
+pass.getStatus() // Load all pass details
+});
+}
+}
+private void handleRejection() {
+int selectedRow = hodPassTable.getSelectedRow();
+if (selectedRow == -1) {
+JOptionPane.showMessageDialog(this, "Please select a pass to reject.",
+v
+"Selection Required", JOptionPane.WARNING_MESSAGE);
+return;
+}
+// Use JOptionPane for input dialog (as per application structure)
+String rejectionReason = JOptionPane.showInputDialog(this,
+"Enter reason for rejecting the pass (Mandatory):",
+"Rejection Reason",
+JOptionPane.QUESTION_MESSAGE);
+if (rejectionReason != null && !rejectionReason.trim().isEmpty()) {
+updateStatusHOD("REJECTED", rejectionReason.trim());
+} else if (rejectionReason != null) {
+JOptionPane.showMessageDialog(this, "Rejection reason cannot be empty.",
+"Input Error", JOptionPane.ERROR_MESSAGE);
+}
+}
+private void updateStatusHOD(String newStatus, String rejectionReason) {
+int selectedRow = hodPassTable.getSelectedRow();
+if (selectedRow == -1) {
+JOptionPane.showMessageDialog(this, "Please select a pass to update.",
+"Selection Required", JOptionPane.WARNING_MESSAGE);
+return;
+}
+// Pass ID is in the first column (index 0)
+int passId = (int) hodTableModel.getValueAt(selectedRow, 0);
+if (dbManager.updatePassStatus(passId, newStatus, rejectionReason, currentUserId)) {
+String message = "Pass ID " + passId + " successfully " + newStatus;
+if (newStatus.equals("APPROVED")) {
+message += "\nUnique ID '" + passId + "' sent to student.";
+} else if (newStatus.equals("REJECTED")) {
+message += "\nRejection reason recorded.";
+}
+JOptionPane.showMessageDialog(this, message, "Success",
+JOptionPane.INFORMATION_MESSAGE);
+loadPendingPasses(); // Reload only pending list after action
+} else {
+JOptionPane.showMessageDialog(this, "Failed to update Pass ID " + passId,
+"Error", JOptionPane.ERROR_MESSAGE);
+}
+}
+//
+=================================================================
+// SECURITY PANEL
+v
+//
+=================================================================
+private JPanel createSecurityPanel() {
+JPanel panel = new JPanel(new BorderLayout(10, 10));
+panel.setBackground(LIGHT_BG);
+panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+JLabel header = new JLabel("Security Gate Checkpoint", SwingConstants.CENTER);
+header.setFont(new Font("Arial", Font.BOLD, 22));
+header.setForeground(PRIMARY_COLOR);
+panel.add(header, BorderLayout.NORTH);
+JPanel inputPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+inputPanel.setBackground(LIGHT_BG);
+securityScanField = new JTextField(15);
+styleTextField(securityScanField);
+JButton scanButton = new JButton("Check Pass ID");
+styleButton(scanButton, SECONDARY_COLOR);
+// Label to display Pass ID in a prominent, distinct style
+uniqueIdDisplayLabel = new JLabel("[Enter Pass ID to Verify]",
+SwingConstants.CENTER);
+uniqueIdDisplayLabel.setPreferredSize(new Dimension(250, 150));
+uniqueIdDisplayLabel.setFont(new Font("Arial", Font.BOLD, 16));
+uniqueIdDisplayLabel.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(SECONDARY_COLOR, 2),
+BorderFactory.createEmptyBorder(10, 10, 10, 10)
+));
+uniqueIdDisplayLabel.setBackground(Color.WHITE);
+uniqueIdDisplayLabel.setOpaque(true);
+inputPanel.add(new JLabel("Pass ID:"));
+inputPanel.add(securityScanField);
+inputPanel.add(scanButton);
+JPanel centerContainer = new JPanel(new BorderLayout(10, 10));
+centerContainer.setBackground(LIGHT_BG);
+centerContainer.add(inputPanel, BorderLayout.NORTH);
+centerContainer.add(uniqueIdDisplayLabel, BorderLayout.CENTER);
+panel.add(centerContainer, BorderLayout.CENTER);
+securityOutputArea = new JTextArea(10, 40);
+securityOutputArea.setEditable(false);
+securityOutputArea.setLineWrap(true);
+securityOutputArea.setWrapStyleWord(true);
+securityOutputArea.setFont(new Font("Monospaced", Font.PLAIN, 12));
+securityOutputArea.setText("Enter the student's Pass ID to verify gate pass status.");
+styleTextArea(securityOutputArea);
+v
+JScrollPane outputScrollPane = new JScrollPane(securityOutputArea);
+outputScrollPane.setBorder(BorderFactory.createLineBorder(SECONDARY_COLOR,
+1));
+JButton checkoutButton = new JButton("Check-Out / Close Pass");
+styleButton(checkoutButton, SUCCESS_COLOR);
+checkoutButton.addActionListener(this::updateStatusSecurity);
+JButton logoutButton = new JButton("Logout");
+styleButton(logoutButton, DANGER_COLOR);
+logoutButton.addActionListener(e -> {
+cardLayout.show(mainPanel, "Login");
+setTitle("University Gate Pass System - MySQL Version");
+});
+JPanel southPanel = new JPanel(new BorderLayout());
+southPanel.setBackground(LIGHT_BG);
+southPanel.add(outputScrollPane, BorderLayout.CENTER);
+JPanel secButtons = new JPanel(new FlowLayout(FlowLayout.CENTER));
+secButtons.setBackground(LIGHT_BG);
+secButtons.add(checkoutButton);
+secButtons.add(logoutButton);
+southPanel.add(secButtons, BorderLayout.SOUTH);
+panel.add(southPanel, BorderLayout.SOUTH);
+scanButton.addActionListener(this::processSecurityScan);
+return panel;
+}
+private void processSecurityScan(ActionEvent e) {
+String uniqueId = securityScanField.getText().trim();
+if (uniqueId.isEmpty()) {
+securityOutputArea.setText("⚠ Please enter the student's Pass ID to check.");
+securityOutputArea.setBackground(Color.WHITE);
+return;
+}
+GatePass pass = dbManager.getPassByUniqueId(uniqueId);
+// Update the prominent display label
+uniqueIdDisplayLabel.setText("<html><center>Pass ID:<br><b>" + uniqueId +
+"</b></center></html>");
+if (pass == null) {
+securityOutputArea.setText("═══════════════════════════════\n
+" +
+"❌ ERROR: INVALID PASS\n" +
+"═══════════════════════════════\n\n" +
+v
+"Pass ID " + uniqueId + " not found in database.\n\n" +
+"⚠ DO NOT ALLOW EXIT");
+securityOutputArea.setBackground(DANGER_COLOR.brighter());
+securityScanField.putClientProperty("passId", null); // Clear cached ID
+} else {
+String status = pass.getStatus();
+securityOutputArea.setText(String.format(
+"═══════════════════════════════\n" +
+"GATE PASS VERIFICATION RESULT\n" +
+"═══════════════════════════════\n\n" +
+"Pass ID: %d\n" +
+"Student: %s (%s)\n" +
+"Reason: %s\n" +
+"Date of Leave: %s\n" +
+"Current Status: %s\n" +
+"Submitted: %s\n\n",
+pass.getId(), pass.getStudentName(), pass.getStudentId(),
+pass.getReason(), pass.getDateOfLeave(), status,
+pass.getSubmissionTimestamp()
+));
+if (status.equals("APPROVED")) {
+securityOutputArea.setBackground(SUCCESS_COLOR.brighter());
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("✓ ACCESS GRANTED\n");
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("Student is authorized to leave campus.\n");
+securityOutputArea.append("Click 'Check-Out' to close this pass.");
+securityScanField.putClientProperty("passId", pass.getId()); // Cache ID for
+checkout action
+} else if (status.equals("CHECKED_OUT")) {
+securityOutputArea.setBackground(Color.LIGHT_GRAY);
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("ℹ ALREADY CHECKED OUT\n");
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("This pass has already been used.\n");
+if (pass.getCheckedOutBy() != null) {
+securityOutputArea.append("Checked out by: " + pass.getCheckedOutBy());
+}
+securityScanField.putClientProperty("passId", null);
+} else if (status.equals("PENDING_HOD")) {
+securityOutputArea.setBackground(WARNING_COLOR.brighter());
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("⏳ ACCESS DENIED\n");
+v
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("Pass is pending HOD approval.\n");
+securityOutputArea.append("Student must wait for approval.");
+securityScanField.putClientProperty("passId", null);
+} else {
+// REJECTED status
+securityOutputArea.setBackground(DANGER_COLOR.brighter());
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("❌ ACCESS DENIED\n");
+securityOutputArea.append("══════════════════════════════
+═\n");
+securityOutputArea.append("Pass Status: " + status + "\n");
+if (pass.getRejectionReason() != null && !pass.getRejectionReason().isEmpty()) {
+securityOutputArea.append("\nRejection Note:\n" + pass.getRejectionReason());
+}
+securityScanField.putClientProperty("passId", null);
+}
+}
+}
+private void updateStatusSecurity(ActionEvent e) {
+// Retrieve the cached pass ID from the last scan
+Integer passIdObj = (Integer) securityScanField.getClientProperty("passId");
+if (passIdObj == null) {
+JOptionPane.showMessageDialog(this,
+"Please verify an APPROVED pass (GREEN status) first.",
+"Action Required", JOptionPane.WARNING_MESSAGE);
+return;
+}
+int passId = passIdObj;
+String newStatus = "CHECKED_OUT";
+// Update the status in the database
+if (dbManager.updatePassStatus(passId, newStatus, null, currentUserId)) {
+JOptionPane.showMessageDialog(this,
+"Pass ID " + passId + " checked out successfully!\nPass is now closed.",
+"Success", JOptionPane.INFORMATION_MESSAGE);
+// Update the output area to show check-out time
+securityOutputArea.append("\n\n══════════════════════════════
+═\n");
+securityOutputArea.append("✓ CHECK-OUT COMPLETE\n");
+securityOutputArea.append("═══════════════════════════════\n
+");
+securityOutputArea.append("Student officially checked out at:\n");
+v
+securityOutputArea.append(LocalDateTime.now().format(DateTimeFormatter.ofPatte
+rn("yyyy-MM-dd HH:mm:ss")));
+securityOutputArea.setBackground(Color.LIGHT_GRAY);
+securityScanField.putClientProperty("passId", null); // Clear cached ID
+securityScanField.setText(""); // Clear scan field
+} else {
+JOptionPane.showMessageDialog(this,
+"Failed to check out Pass ID " + passId + ". Please try again.",
+"Error", JOptionPane.ERROR_MESSAGE);
+}
+}
+//
+=================================================================
+// STYLING UTILITY METHODS (for clean look and feel)
+//
+=================================================================
+private void styleButton(JButton button, Color bgColor) {
+button.setBackground(bgColor);
+button.setForeground(Color.BLACK); // Use black text for better contrast
+button.setFont(new Font("Arial", Font.BOLD, 12));
+button.setFocusPainted(false);
+button.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(bgColor.darker(), 1),
+BorderFactory.createEmptyBorder(8, 15, 8, 15)
+));
+button.setCursor(new Cursor(Cursor.HAND_CURSOR));
+// Add hover effect
+button.addMouseListener(new java.awt.event.MouseAdapter() {
+public void mouseEntered(java.awt.event.MouseEvent evt) {
+button.setBackground(bgColor.brighter());
+}
+public void mouseExited(java.awt.event.MouseEvent evt) {
+button.setBackground(bgColor);
+}
+});
+}
+private void styleTextField(JComponent component) {
+component.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(SECONDARY_COLOR, 1),
+BorderFactory.createEmptyBorder(5, 5, 5, 5)
+));
+component.setBackground(Color.WHITE);
+component.setFont(new Font("Arial", Font.PLAIN, 12));
+}
+private void styleTextArea(JTextArea textArea) {
+v
+textArea.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(SECONDARY_COLOR, 1),
+BorderFactory.createEmptyBorder(5, 5, 5, 5)
+));
+textArea.setBackground(Color.WHITE);
+textArea.setFont(new Font("Arial", Font.PLAIN, 12));
+}
+private void stylePanel(JPanel panel, String title) {
+panel.setBackground(PANEL_BG);
+panel.setBorder(BorderFactory.createCompoundBorder(
+// Titled Border with custom color and font
+BorderFactory.createTitledBorder(
+BorderFactory.createLineBorder(PRIMARY_COLOR, 2),
+title,
+0, 0,
+new Font("Arial", Font.BOLD, 14),
+PRIMARY_COLOR
+),
+// Inner empty border for padding
+BorderFactory.createEmptyBorder(10, 10, 10, 10)
+));
+}
+//
+=================================================================
+// MAIN METHOD
+//
+=================================================================
+public static void main(String[] args) {
+// Set system look and feel for native UI appearance
+try {
+UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+} catch (Exception e) {
+e.printStackTrace();
+}
+// Run the GUI creation on the Event Dispatch Thread (EDT)
+SwingUtilities.invokeLater(() -> {
+StudentGatePassApp app = new StudentGatePassApp();
+app.setVisible(true);
+});
+}
+}
